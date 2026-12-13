@@ -3,6 +3,7 @@ package com.lesworks.lesworks_backend.job;
 import com.lesworks.lesworks_backend.user.User;
 import com.lesworks.lesworks_backend.user.UserRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
@@ -23,8 +24,8 @@ public class JobOfferController {
      * L’utilisateur connecté est automatiquement le client
      */
     @PostMapping
-    public ResponseEntity<JobOffer> createJobOffer(
-            @RequestBody JobOffer jobOffer,
+    public ResponseEntity<JobOfferResponse> createJobOffer(
+            @RequestBody JobOfferRequest request,
             Authentication authentication
     ) {
         // Récupérer l’email de l’utilisateur connecté (JWT)
@@ -33,27 +34,36 @@ public class JobOfferController {
         User client = userRepository.findByEmail(email)
                 .orElseThrow(() -> new RuntimeException("User not found"));
 
+        JobOffer jobOffer = new JobOffer();
+        request.applyTo(jobOffer);
         jobOffer.setClient(client);
         jobOffer.setCreatedAt(LocalDateTime.now());
 
         JobOffer savedOffer = jobOfferRepository.save(jobOffer);
-        return ResponseEntity.ok(savedOffer);
+        return ResponseEntity.ok(JobOfferResponse.from(savedOffer));
     }
 
     /**
      * 2️⃣ Lister toutes les offres
      */
     @GetMapping
-    public ResponseEntity<List<JobOffer>> getAllJobOffers() {
-        return ResponseEntity.ok(jobOfferRepository.findAll());
+    public ResponseEntity<List<JobOfferResponse>> getAllJobOffers() {
+        // Triées par date de publication décroissante (cf. maquette)
+        List<JobOfferResponse> offers = jobOfferRepository
+                .findAll(Sort.by(Sort.Direction.DESC, "createdAt"))
+                .stream()
+                .map(JobOfferResponse::from)
+                .toList();
+        return ResponseEntity.ok(offers);
     }
 
     /**
      * 3️⃣ Récupérer une offre par ID
      */
     @GetMapping("/{id}")
-    public ResponseEntity<JobOffer> getJobOfferById(@PathVariable Long id) {
+    public ResponseEntity<JobOfferResponse> getJobOfferById(@PathVariable Long id) {
         return jobOfferRepository.findById(id)
+                .map(JobOfferResponse::from)
                 .map(ResponseEntity::ok)
                 .orElse(ResponseEntity.notFound().build());
     }
@@ -62,9 +72,9 @@ public class JobOfferController {
      * 4️⃣ Mettre à jour une offre (seulement le client propriétaire)
      */
     @PutMapping("/{id}")
-    public ResponseEntity<JobOffer> updateJobOffer(
+    public ResponseEntity<JobOfferResponse> updateJobOffer(
             @PathVariable Long id,
-            @RequestBody JobOffer updatedOffer,
+            @RequestBody JobOfferRequest request,
             Authentication authentication
     ) {
         String email = authentication.getName();
@@ -78,15 +88,10 @@ public class JobOfferController {
         }
 
         // Mise à jour des champs autorisés
-        existingOffer.setTitle(updatedOffer.getTitle());
-        existingOffer.setLocation(updatedOffer.getLocation());
-        existingOffer.setCategory(updatedOffer.getCategory());
-        existingOffer.setDescription(updatedOffer.getDescription());
-        existingOffer.setDailySalary(updatedOffer.getDailySalary());
-        existingOffer.setCurrency(updatedOffer.getCurrency());
+        request.applyTo(existingOffer);
 
         JobOffer saved = jobOfferRepository.save(existingOffer);
-        return ResponseEntity.ok(saved);
+        return ResponseEntity.ok(JobOfferResponse.from(saved));
     }
 
     /**
